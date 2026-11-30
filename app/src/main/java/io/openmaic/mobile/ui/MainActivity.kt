@@ -41,17 +41,33 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var baseUrl: String
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingMultiple: Boolean = false
     private var pendingPermissionRequest: PermissionRequest? = null
 
     private val captureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val uri = result.data?.data
-            if (result.resultCode == RESULT_OK && uri != null) {
-                pendingFileCallback?.onReceiveValue(arrayOf(uri))
-            } else {
-                pendingFileCallback?.onReceiveValue(null)
+            val data = result.data
+            val uris: List<Uri>? = when {
+                result.resultCode != RESULT_OK || data == null -> null
+                else -> {
+                    val list = data.getParcelableArrayListExtra<Uri>(PhotoCaptureActivity.EXTRA_URIS)
+                    when {
+                        !list.isNullOrEmpty() -> list
+                        data.data != null -> listOf(data.data!!)
+                        else -> null
+                    }
+                }
             }
+
+            val cb = pendingFileCallback
             pendingFileCallback = null
+            if (uris.isNullOrEmpty()) {
+                cb?.onReceiveValue(null)
+            } else {
+                val effective = if (pendingMultiple) uris else uris.take(1)
+                cb?.onReceiveValue(effective.toTypedArray())
+            }
+            pendingMultiple = false
         }
 
     private val mediaPermissionLauncher =
@@ -239,6 +255,9 @@ class MainActivity : AppCompatActivity() {
     private fun showSourceChooser(params: WebChromeClient.FileChooserParams?) {
         val accept = params?.acceptTypes?.joinToString(",") ?: ""
         val wantsImage = accept.isBlank() || accept.contains("image", true)
+        // mode 取自 FileChooserParams：MODE_OPEN_MULTIPLE 说明网页允许一次传多个
+        pendingMultiple = params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+
         val options = if (wantsImage) {
             arrayOf(
                 getString(R.string.chooser_camera),
@@ -262,16 +281,20 @@ class MainActivity : AppCompatActivity() {
             .setOnCancelListener {
                 pendingFileCallback?.onReceiveValue(null)
                 pendingFileCallback = null
+                pendingMultiple = false
             }
             .show()
     }
 
     private fun startCapture(mode: String) {
         try {
-            captureLauncher.launch(PhotoCaptureActivity.intent(this, mode))
+            captureLauncher.launch(
+                PhotoCaptureActivity.intent(this, mode, multiple = pendingMultiple)
+            )
         } catch (e: ActivityNotFoundException) {
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = null
+            pendingMultiple = false
         }
     }
 

@@ -45,6 +45,10 @@ class PhotoCaptureActivity : AppCompatActivity() {
     private var lensFacing = CameraSelector.LENS_FACING_BACK
     private var pendingFile: File? = null
 
+    /** 网页的 file input 是否带 multiple；带的话相册/文件都要支持一次选多张。 */
+    private val allowMultiple: Boolean
+        get() = intent.getBooleanExtra(EXTRA_MULTIPLE, false)
+
     private val permissionLauncher: ActivityResultLauncher<Array<String>> =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
             if (grants[Manifest.permission.CAMERA] == true) {
@@ -62,11 +66,34 @@ class PhotoCaptureActivity : AppCompatActivity() {
             }
         }
 
+    /** 多选相册：网页的 file input 带 multiple 时走这里。 */
+    private val galleryMultiLauncher: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+            val copied = uris.mapNotNull { copyToCache(it) }
+            if (copied.isEmpty()) {
+                if (uris.isNotEmpty()) showError()
+                cancel()
+            } else {
+                finishWithMany(copied)
+            }
+        }
+
     private val fileLauncher: ActivityResultLauncher<Array<String>> =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 val copied = copyToCache(uri)
                 if (copied != null) finishWith(copied) else showError()
+            }
+        }
+
+    private val fileMultiLauncher: ActivityResultLauncher<Array<String>> =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            val copied = uris.mapNotNull { copyToCache(it) }
+            if (copied.isEmpty()) {
+                if (uris.isNotEmpty()) showError()
+                cancel()
+            } else {
+                finishWithMany(copied)
             }
         }
 
@@ -79,7 +106,10 @@ class PhotoCaptureActivity : AppCompatActivity() {
         binding.btnClose.setOnClickListener { cancel() }
         binding.btnShutter.setOnClickListener { takePhoto() }
         binding.btnFlip.setOnClickListener { flipCamera() }
-        binding.btnGallery.setOnClickListener { galleryLauncher.launch("image/*") }
+        binding.btnGallery.setOnClickListener {
+            if (allowMultiple) galleryMultiLauncher.launch("image/*")
+            else galleryLauncher.launch("image/*")
+        }
         binding.btnRetake.setOnClickListener { resetToCamera() }
         binding.btnUse.setOnClickListener { confirmReview() }
         binding.btnPermission.setOnClickListener {
@@ -91,10 +121,12 @@ class PhotoCaptureActivity : AppCompatActivity() {
 
         when (intent.getStringExtra(EXTRA_MODE)) {
             MODE_GALLERY -> {
-                galleryLauncher.launch("image/*")
+                if (allowMultiple) galleryMultiLauncher.launch("image/*")
+                else galleryLauncher.launch("image/*")
             }
             MODE_FILE -> {
-                fileLauncher.launch(arrayOf("*/*"))
+                if (allowMultiple) fileMultiLauncher.launch(arrayOf("*/*"))
+                else fileLauncher.launch(arrayOf("*/*"))
             }
             else -> {
                 requestCamera()
@@ -221,12 +253,18 @@ class PhotoCaptureActivity : AppCompatActivity() {
     }
 
     private fun finishWith(file: File) {
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        finishWithMany(listOf(file))
+    }
+
+    /** 一次交出多个文件，交给 WebView 的 file chooser 回调。 */
+    private fun finishWithMany(files: List<File>) {
+        val uris = files.map { FileProvider.getUriForFile(this, "$packageName.fileprovider", it) }
         setResult(
             RESULT_OK,
             Intent().apply {
-                data = uri
-                putExtra(EXTRA_PATH, file.absolutePath)
+                if (uris.size == 1) data = uris.first()
+                putParcelableArrayListExtra(EXTRA_URIS, ArrayList(uris))
+                putStringArrayListExtra(EXTRA_PATHS, ArrayList(files.map { it.absolutePath }))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         )
@@ -296,11 +334,16 @@ class PhotoCaptureActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_MODE = "mode"
         const val EXTRA_PATH = "path"
+        const val EXTRA_MULTIPLE = "multiple"
+        const val EXTRA_URIS = "uris"
+        const val EXTRA_PATHS = "paths"
         const val MODE_CAMERA = "camera"
         const val MODE_GALLERY = "gallery"
         const val MODE_FILE = "file"
 
-        fun intent(context: Context, mode: String): Intent =
-            Intent(context, PhotoCaptureActivity::class.java).putExtra(EXTRA_MODE, mode)
+        fun intent(context: Context, mode: String, multiple: Boolean = false): Intent =
+            Intent(context, PhotoCaptureActivity::class.java)
+                .putExtra(EXTRA_MODE, mode)
+                .putExtra(EXTRA_MULTIPLE, multiple)
     }
 }

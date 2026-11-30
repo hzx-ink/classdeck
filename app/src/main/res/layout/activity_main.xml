@@ -83,17 +83,20 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 悬浮的"拍照"入口：手机上没有键盘快捷键，得给一个随时可点的按钮 -->
+    <!-- 悬浮的"拍照"入口：手机上没有键盘快捷键，得给一个随时可点的按钮。
+         位置刻意抬高到页面底部导航栏之上，避免挡住 OpenMAIC 自己的底栏。 -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/fabCamera"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_margin="20dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="96dp"
         android:src="@drawable/ic_camera"
         android:contentDescription="@string/capture_shutter"
         android:tint="@color/white"
         android:backgroundTint="@color/brand_accent"
+        android:alpha="0.94"
         android:visibility="gone" />
 
 </FrameLayout>
