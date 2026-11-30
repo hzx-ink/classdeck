@@ -8,3 +8,6 @@ captures/
 .externalNativeBuild
 .cxx
 *.hprof
+
+# local toolchain pointer
+.kotlin/
