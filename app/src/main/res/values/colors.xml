@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_ink">#101418</color>
-    <color name="brand_surface">#171C22</color>
-    <color name="brand_accent">#5B8CFF</color>
-    <color name="brand_accent_dark">#3D6FE0</color>
-    <color name="text_primary">#F2F5F8</color>
-    <color name="text_secondary">#9AA6B2</color>
-    <color name="divider">#2A323B</color>
-    <color name="danger">#FF6B6B</color>
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>
+    <color name="text_primary">#F2F5F8</color>
+    <color name="brand_ink">#0E1116</color>
 </resources>
