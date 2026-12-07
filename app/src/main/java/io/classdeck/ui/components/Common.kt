@@ -1,7 +1,5 @@
 package io.classdeck.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,66 +16,61 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.classdeck.ui.GenState
+import io.classdeck.ui.JobState
 
-/** 生成进度条：显示到第几页，而不是一个转圈。 */
+/** 生成进度：显示服务端报的页数，不是一个无意义的转圈。 */
 @Composable
-fun GenProgressCard(gen: GenState, modifier: Modifier = Modifier) {
-    if (!gen.running && gen.step.isBlank()) return
-    val target = if (gen.total > 0) gen.fraction else 0.02f
-    val anim by animateFloatAsState(targetValue = target, animationSpec = tween(400), label = "p")
-
+fun JobProgressCard(job: JobState, modifier: Modifier = Modifier) {
+    if (!job.running && job.step.isBlank()) return
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(18.dp)
+            .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (gen.running) {
+            if (job.running) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(Modifier.width(10.dp))
             }
             Text(
-                text = gen.step.ifBlank { "准备中…" },
+                job.step.ifBlank { "处理中…" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
-            if (gen.total > 0) {
+            if (job.total > 0) {
                 Text(
-                    "${gen.done}/${gen.total}",
+                    "${job.done}/${job.total}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
         }
-        if (gen.total > 0) {
-            Spacer(Modifier.height(12.dp))
+        if (job.total > 0) {
+            Spacer(Modifier.height(10.dp))
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
+                    .height(3.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(MaterialTheme.colorScheme.outline)
             ) {
                 Box(
                     Modifier
-                        .fillMaxWidth(anim)
-                        .height(4.dp)
+                        .fillMaxWidth(job.fraction.coerceIn(0f, 1f))
+                        .height(3.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(MaterialTheme.colorScheme.primary)
                 )
@@ -89,11 +82,11 @@ fun GenProgressCard(gen: GenState, modifier: Modifier = Modifier) {
 @Composable
 fun EmptyHint(text: String, hint: String, modifier: Modifier = Modifier) {
     Column(
-        modifier.fillMaxWidth().padding(vertical = 40.dp),
+        modifier.fillMaxWidth().padding(vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(text, style = MaterialTheme.typography.titleMedium)
         Text(
             hint,
             style = MaterialTheme.typography.bodyMedium,
@@ -102,32 +95,29 @@ fun EmptyHint(text: String, hint: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** 统一的错误条。所有页面共用一个，避免同一错误在两处重复显示。 */
 @Composable
-fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    Row(
-        modifier
+fun ErrorBar(message: String?, modifier: Modifier = Modifier) {
+    if (message.isNullOrBlank()) return
+    Text(
+        message,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.weight(1f)
-        )
-    }
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    )
 }
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text.uppercase(),
+        text,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = FontWeight.SemiBold,
-        modifier = modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+        modifier = modifier.padding(horizontal = 2.dp, vertical = 6.dp)
     )
 }

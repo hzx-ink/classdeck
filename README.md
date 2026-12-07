@@ -1,132 +1,139 @@
 # ClassDeck（课堂）
 
-把 OpenMAIC 的思路做成一个**真正的手机 App**：不是把网页套进 WebView，而是用原生 Compose 重写界面，只借用它真正有价值的那部分——**材料 → 大纲 → 场景的两段式生成**，加上**按页单独重写**这种 agent 式的编辑流。
+OpenMAIC 的**安卓瘦客户端**。
 
-API 完全由你自己填：任何 OpenAI 兼容的服务（DeepSeek、通义、Kimi、Ollama 本地、自建网关）都能用，App 不内置任何服务、不上传你的 Key。
+agent 框架、知识库、生成流水线、模型调用全部运行在你部署的 OpenMAIC 服务端上；这个 App 只负责把它的 API 包装成一个称手的手机界面。
 
-## 和上一版的区别
+## 定位
 
-| | v1.x（旧） | v2.0（本版） |
+```
+┌──────────────────┐        HTTP + cookie        ┌─────────────────────────┐
+│  ClassDeck (本 App) │ ◄────────────────────────► │  OpenMAIC 服务端         │
+│                  │                             │                         │
+│  • 课程列表        │   /api/stages               │  • 生成流水线（大纲→场景）│
+│  • 新建 / 提交生成  │   /api/generate-classroom   │  • agent 运行时与工具     │
+│  • 材料上传        │   /api/materials            │  • 知识库切块与检索       │
+│  • 进度轮询        │   /api/health               │  • 模型调用（你自己的 key）│
+│  • WebView 播放    │   /classroom/{id}           │  • PostgreSQL 持久化      │
+└──────────────────┘                             └─────────────────────────┘
+```
+
+**App 里没有 LLM 客户端，没有 prompt，没有本地切块，没有本地课程库。** 这些都在服务端，App 只做转发。
+
+## 和前两版的关系
+
+| 版本 | 做法 | 问题 |
 | --- | --- | --- |
-| 形态 | WebView 套壳，连 OpenMAIC 服务器 | 原生 Compose，独立 App |
-| 界面 | 就是 OpenMAIC 的网页 | 自己设计，按手机一屏一页 |
-| 数据 | 全在服务器 | 本地 JSON，离线可看 |
-| API | 用 OpenMAIC 的模型配置 | 自己填 baseUrl / Key / 模型 |
-| 生成 | 服务端长任务 | 端上逐页流式，看得见进度 |
+| v1.x | WebView 套 OpenMAIC 网页 | 只是浏览器，谈不上手机软件 |
+| v2.0 | 自造生成引擎 + 自造知识库 | 造了第二套引擎，和 OpenMAIC 打架，维护两份 |
+| **v3.0** | **原生 UI 转发 + WebView 播放** | 本文档 |
+
+v2 的 `LlmClient`、`CourseGenerator`、`MaterialIngestor`、CameraX 拍照页全部删除。少了一千多行，功能反而更完整——因为真正干活的是服务端。
 
 ## 功能
 
-**开课**：写个主题，选页数，勾上知识库材料，生成。先出大纲，再逐页长出来，中途可以退出，回首页能看到进度。
+| 页面 | 作用 |
+| --- | --- |
+| **连接** | 填 OpenMAIC 地址；服务端设了访问码就再填访问码 |
+| **课程列表** | 拉服务端课程，点开进课堂，长按删除，下拉刷新 |
+| **新建** | 一句需求 + 可选材料。提交后轮询服务端 job，显示真实页数进度 |
+| **课堂** | WebView 加载 `/classroom/{id}`，PPT 画布、白板、语音、多智能体讨论全部保真 |
 
-**课堂播放**：一页一屏，左右滑。五种页型各有各的渲染：
+## 被砍掉的东西
 
-- **讲解**：要点 + 讲稿，可点喇叭用系统 TTS 念（通勤时只听不看）
-- **测验**：单选，点了立刻判对错并给解析
-- **记忆卡**：点一下翻面，适合背概念
-- **代码**：等宽黑底，带语言的代码页
-- **小结**：三条结论 + 下一步
+用户要求"多余且没用的功能就不用"，具体删了：
 
-**单页重写**：对哪页不满意，写一句“讲得再简单点”，只重跑这一页，整节课不动。这是手机上最常用的编辑方式。
+- **页数滑块** — 服务端有自己的长度策略，App 写死会打架
+- **模型 / 讲稿模型 / temperature / maxTokens 设置** — 这些在服务端配
+- **API Key 输入** — App 不再直接调模型
+- **本地课程 JSON 持久化** — 课程在服务端
+- **本地知识库与切块** — 服务端做
+- **CameraX 拍照页**（249 行 + 布局 + 8 个图标）— 改用系统文件选择器
+- **五种页型的原生渲染器** — 改由服务端播放器渲染
+- **本地"让 AI 重写"** — 归服务端的 agent 会话
+- **相对时间格式化、三处重复页码、重复错误条**
 
-**知识库**：拍照（CameraX 原生相机，前后摄切换、EXIF 方向校正）、选文件、粘贴文本。文本类文件自动抽正文并切块；生成时按主题相关度塞进 prompt。
+## 一个关键技术点：cookie 会话
 
-## 两段式生成怎么做的
+OpenMAIC 的身份完全由 cookie 承载：
 
-借的是 OpenMAIC 的结构，实现按手机重写：
+- `anonymous_id` — 认这台"匿名设备"（HttpOnly，400 天）
+- `openmaic_access` — 访问码换来的会话 cookie
 
-```
-主题 + 材料
-   ↓  第 1 段：outline 请求，json_mode
-大纲（4-10 页，含至少 1 页 quiz 和 1 页 summary）
-   ↓  第 2 段：每页一次请求，带上"上一页"保证衔接
-场景（讲稿 / 要点 / 选项 / 代码）
-   ↓  边生成边落盘
-本地 courses.json
-```
+**一旦丢失，服务端就把你当新用户**：课程列表空、材料不可见、轮询 job 返回 404。所以：
 
-每页独立请求的三个好处：进度可见、能中断、能只重跑一页。代价是比一次性生成多几次调用——手机上这个取舍是对的。
+1. `PersistentCookieJar` 把 cookie 落盘，进程重启后原样复用
+2. `ClassroomActivity` 在打开 WebView 前，把 jar 里的 cookie 灌进 `CookieManager`
 
-## 实测记录
+第 2 步不做的话，App 里看得到课程，WebView 打开就是 404——因为它是另一个匿名身份。
 
-在 Android 14 模拟器上跑通全链路（用本地 mock LLM 验证，不是只编译通过）：
+## 实测
+
+Android 14 模拟器 + 按真实契约写的 mock 服务端，全链路跑通：
 
 | 验证项 | 结果 |
 | --- | --- |
-| API 配置 + 连通测试 | 填 baseUrl/Key/模型，点“测一下”返回可用 |
-| 两段式生成 | 6 页全部生成，`bullets/narration/options/code` 齐全 |
-| 生成后自动进课堂 | 不用手动找，直接落到第 1 页 |
-| 讲解/记忆卡/代码/测验 | 四种页型渲染正常，记忆卡可翻面，测验可判分 |
-| 单页重写 | 改后 `narration` 从 60 字变 76 字，界面即时刷新 |
-| 知识库挂载 | 抓到的 prompt 里确实带了 `【Finance notes】` 全文 |
-| 本地落盘 | `courses.json` / `sources.json` 正确持久化 |
+| 连接（`/api/health`） | 识别 `accessCodeConfigured`，需要时引导填访问码 |
+| 课程列表 | 空态 → 生成后出现 1 节课 |
+| 提交生成 | 拿到 `jobId` 与 `pollIntervalMs`，按服务端节奏轮询 |
+| 进度显示 | 服务端 step 原样显示：「生成大纲 0/6」→「生成第 6 页 5/6」 |
+| 完成后自动进课堂 | 用返回的 `classroomId` 打开 WebView |
+| WebView 渲染 | 服务端 HTML 正常显示，标题栏显示课程名而非 URL |
+| cookie 持久化 | 杀进程重启后课程仍在列表，未被当成新用户 |
+| 深色统一 | 课堂页标题栏与内容同为深色 |
 
 实测中修掉的真 bug：
 
-1. **导航起点抖动**：`startDestination` 依赖异步加载状态，NavHost 重建导致白屏 → 改成加载完成后固定
-2. **edge-to-edge 遮挡**：标题被状态栏盖住 → 统一加 `WindowInsets.safeDrawing` padding
-3. **流式读取提前结束**：`source.exhausted()` 在 SSE 上不可靠 → 改用 `readUtf8Line() == null` 判尾
-4. **单请求无重试**：连接复用偶发失败 → 加 3 次退避重试，4xx 不重试
+1. **标题被网页 title 覆盖** — `onReceivedTitle` 无条件覆盖，导致标题栏显示成 URL；改为仅在无课程名时回退
+2. **浅色标题栏配深色课堂** — 视觉割裂；`ClassDeckTheme(forceDark = true)`
+3. **`String.serializer()` 不存在** — kotlinx 没有 `String.serializer()`，手写 JSON 转义
+4. **URL 解析递归** — 自定义扩展函数与 OkHttp 同名导致栈溢出；改用 `URI` 手解析
 
 ## 安装
 
-从 [Releases](../../releases) 下载 `ClassDeck-v2.0.0.apk`。Android 7.0+（minSdk 24）。
+从 [Releases](../../releases) 下载 `ClassDeck-v3.0.0.apk`（Android 7.0+）。
 
-首次打开会引导你填 API：
-
-| 服务 | 接口地址 | 模型 |
-| --- | --- | --- |
-| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` |
-| 通义千问 | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
-| Kimi | `https://api.moonshot.cn/v1` | `moonshot-v1-8k` |
-| Ollama 本地 | `http://<你的电脑IP>:11434/v1` | `qwen2.5` |
-
-填到 `/v1` 就行，App 会自动补 `/chat/completions`。
+首次打开填服务器地址，例如 `http://192.168.1.10:3000`（Docker 部署默认 3000 端口）。手机和服务器在同一 Wi-Fi 时用局域网 IP 最省事。
 
 ## 自己编译
 
 ```bash
 echo 'sdk.dir=/path/to/Android/Sdk' > local.properties
 ./gradlew :app:assembleRelease
-# 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
-需要 JDK 17、Android SDK 35、Gradle 8.11。Release 用 debug 签名以便直接安装；上架请换自己的 keystore。
+需要 JDK 17、Android SDK 35、Gradle 8.11。
 
 ## 工程结构
 
 ```
 app/src/main/java/io/classdeck/
-├── ClassDeckApp.kt              依赖装配
+├── ClassDeckApp.kt              装配（settings / cookieJar / client）
 ├── data/
-│   ├── Models.kt                Course / Scene / KnowledgeSource / ApiConfig
-│   ├── LibraryRepo.kt           课程与知识库的本地 JSON 持久化
-│   └── SettingsRepo.kt          DataStore 存 API 配置
-├── api/LlmClient.kt             OpenAI 兼容客户端（流式 + 一次性 + 重试）
-├── gen/CourseGenerator.kt       两段式生成、单页重写、JSON 宽容解析
-├── kb/MaterialIngestor.kt       材料入库、切块、相关度排序
+│   ├── Models.kt                服务端 DTO，字段名严格对齐
+│   ├── SettingsRepo.kt          只存服务器地址
+│   └── UploadStaging.kt         Uri → 临时文件（带上限）
+├── net/
+│   ├── PersistentCookieJar.kt   落盘 cookie，会话跨重启
+│   └── OpenMaicClient.kt        所有 HTTP 转发
 └── ui/
     ├── MainActivity.kt          导航
-    ├── MainViewModel.kt         全局状态 + 生成任务
-    ├── home/                    课程列表
-    ├── create/                  开课页
-    ├── player/                  课堂播放器（五种页型 + TTS）
-    ├── kb/                      知识库
-    ├── settings/                API 设置
-    ├── capture/                 CameraX 拍照
-    └── theme/                   配色与排版
+    ├── MainViewModel.kt         连接状态 / 课程 / job 轮询
+    ├── connect/                 服务器地址与访问码
+    ├── list/                    课程列表
+    ├── create/                  需求 + 材料
+    ├── classroom/               WebView + cookie 同步
+    ├── components/              共用小组件
+    └── theme/                   配色
 ```
-
-## 关于 OpenMAIC
-
-[OpenMAIC](https://github.com/THU-MAIC/OpenMAIC) 是清华大学开源的 Web 版多智能体课堂平台（MIT）。它把生成、编排、播放、持久化全放在服务端，是个完整的 Next.js 应用。本项目**没有**复制它的代码，而是借用了它的流程设计（材料 → 大纲 → 场景、agent 按工具编辑课程），在端上重写为适合手机的实现。
 
 ## 已知边界
 
-- 不做多智能体对话：手机上多人格讨论是负担，一节课一个清晰的声音更好用
-- 不解析 PDF/PPT：本地硬解析不准还拖依赖，建议截图或用文本材料
-- 语音用系统 TTS：不需要额外 API，音色取决于手机装了什么引擎
-- 课程存在本机，换手机不会自动同步（设计如此，数据不出设备）
+- 服务端须是 1.2.0+（`/api/stages` 依赖 server persistence，未配 `DATABASE_URL` 时返回 404）
+- agent 会话的 SSE 事件流暂未接入，App 只做提交与轮询；实时对话请用服务端网页
+- 课堂渲染依赖服务端 `/classroom/{id}` 路由，因此需要服务端可访问
+- 明文 HTTP 已放开（局域网自部署常是 `http://192.168.x.x`），生产环境请走 HTTPS
 
 ## 许可
 
-MIT。
+MIT。OpenMAIC 由清华大学 THU-MAIC 开源，同为 MIT。

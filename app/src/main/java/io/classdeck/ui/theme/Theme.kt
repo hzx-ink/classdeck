@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
@@ -92,4 +91,3 @@ fun ClassDeckTheme(forceDark: Boolean? = null, content: @Composable () -> Unit) 
     MaterialTheme(colorScheme = scheme, typography = DeckTypography, content = content)
 }
 
-val DeckSpacing = 16.dp

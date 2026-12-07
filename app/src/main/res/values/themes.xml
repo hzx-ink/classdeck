@@ -5,31 +5,8 @@
         <item name="android:windowBackground">@color/brand_ink</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
         <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
         <item name="android:enforceStatusBarContrast" tools:targetApi="29">false</item>
-    </style>
-
-    <style name="Theme.ClassDeck.Camera" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="android:windowBackground">@color/black</item>
-        <item name="android:statusBarColor">@color/black</item>
-        <item name="android:navigationBarColor">@color/black</item>
-        <item name="android:windowFullscreen">true</item>
-    </style>
-
-    <style name="Widget.ClassDeck.Shutter" parent="">
-        <item name="android:layout_width">76dp</item>
-        <item name="android:layout_height">76dp</item>
-        <item name="android:background">@drawable/bg_shutter</item>
-        <item name="android:contentDescription">@string/capture_shutter</item>
-    </style>
-
-    <style name="Widget.ClassDeck.CircleButton" parent="">
-        <item name="android:layout_width">48dp</item>
-        <item name="android:layout_height">48dp</item>
-        <item name="android:background">@drawable/bg_circle_glass</item>
-        <item name="android:padding">12dp</item>
-        <item name="android:scaleType">centerInside</item>
     </style>
 
 </resources>

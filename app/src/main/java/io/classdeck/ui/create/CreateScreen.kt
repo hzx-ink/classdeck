@@ -1,5 +1,8 @@
 package io.classdeck.ui.create
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,17 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,31 +41,47 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.classdeck.data.ApiConfig
-import io.classdeck.data.KnowledgeSource
-import io.classdeck.ui.GenState
-import io.classdeck.ui.components.GenProgressCard
+import io.classdeck.data.MaterialDto
+import io.classdeck.ui.JobState
+import io.classdeck.ui.components.ErrorBar
+import io.classdeck.ui.components.JobProgressCard
 import io.classdeck.ui.components.SectionLabel
 
 /**
- * 开课页：一个主题输入框，可选挂载知识库材料，然后开始。
+ * 新建课：一句需求 + 可选材料。
  *
- * 刻意不做成"多步向导"——手机上多一步就多一次放弃。
- * 主题必填，其它都有默认值，直接能按生成。
+ * 刻意只有这两项。页数、风格、时长、模型都在服务端的生成流水线里，
+ * App 再暴露一遍只会和服务端策略打架（而且换服务端版本就失真）。
  */
 @Composable
 fun CreateScreen(
-    api: ApiConfig,
-    sources: List<KnowledgeSource>,
-    gen: GenState,
+    materials: List<MaterialDto>,
+    job: JobState,
     onBack: () -> Unit,
-    onOpenKnowledge: () -> Unit,
-    onGenerate: (topic: String, sourceIds: List<String>, pages: Int) -> Unit,
-    onDismissGen: () -> Unit
+    onGenerate: (requirement: String, materialIds: List<String>) -> Unit,
+    onUpload: (Uri) -> Unit,
+    onLoadMaterials: () -> Unit,
+    onClearError: () -> Unit
 ) {
-    var topic by remember { mutableStateOf("") }
-    var pages by remember { mutableIntStateOf(8) }
+    var requirement by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(setOf<String>()) }
+    var uploading by remember { mutableStateOf(false) }
+
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            uploading = true
+            var left = uris.size
+            uris.forEach { u ->
+                onUpload(u)
+                left--
+                if (left == 0) uploading = false
+            }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) { onLoadMaterials() }
 
     Column(
         Modifier
@@ -70,9 +90,7 @@ fun CreateScreen(
             .padding(horizontal = 20.dp)
     ) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onBack) {
@@ -81,33 +99,14 @@ fun CreateScreen(
             Text("开新的一节", style = MaterialTheme.typography.titleLarge)
         }
 
-        if (!api.ready) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f))
-                    .padding(16.dp)
-            ) {
-                Text(
-                    "还没配置 API",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "先去设置里填地址、Key 和模型，填完回来就能生成。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.height(20.dp))
-        }
-
-        SectionLabel("这节课讲什么")
+        Spacer(Modifier.height(8.dp))
+        SectionLabel("想学什么")
         OutlinedTextField(
-            value = topic,
-            onValueChange = { topic = it },
+            value = requirement,
+            onValueChange = {
+                requirement = it
+                if (job.error != null) onClearError()
+            },
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("比如：用生活例子讲清楚复利，给完全没基础的人") },
             minLines = 3,
@@ -115,70 +114,50 @@ fun CreateScreen(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "写得越具体，生成越贴你的需要。可以写清受众和想要的深度。",
+            "写清受众和想要的深度，生成会更贴。这里说的话会直接交给服务端的生成流水线。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(Modifier.height(24.dp))
-        SectionLabel("大概几页")
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "$pages 页",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.width(64.dp)
-            )
-            Slider(
-                value = pages.toFloat(),
-                onValueChange = { pages = it.toInt() },
-                valueRange = 4f..14f,
-                steps = 9,
-                modifier = Modifier.weight(1f)
-            )
+            SectionLabel("参考资料", Modifier.weight(1f))
+            TextButton(onClick = { picker.launch(arrayOf("*/*")) }) {
+                Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (uploading) "上传中…" else "添加")
+            }
         }
 
-        Spacer(Modifier.height(24.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("参考材料", Modifier.weight(1f))
+        if (materials.isEmpty()) {
             Text(
-                "去知识库",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable(onClick = onOpenKnowledge)
-            )
-        }
-
-        if (sources.isEmpty()) {
-            Text(
-                "还没有材料。不挂材料也能生成，只是内容会泛一些。",
+                "不用材料也能生成。上传的资料会进服务端的知识库，由它自己切块和检索。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 8.dp)
+                modifier = Modifier.padding(vertical = 6.dp)
             )
         } else {
-            sources.forEach { s ->
-                val on = s.id in picked
+            materials.forEach { m ->
+                val on = m.key in picked
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = 3.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(
                             if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
                             else MaterialTheme.colorScheme.surfaceVariant
                         )
                         .clickable {
-                            picked = if (on) picked - s.id else picked + s.id
+                            picked = if (on) picked - m.key else picked + m.key
                         }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .size(18.dp)
+                            .clip(RoundedCornerShape(5.dp))
                             .background(
                                 if (on) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.background
@@ -189,14 +168,30 @@ fun CreateScreen(
                             Icons.Filled.Check,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(s.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                         Text(
-                            "${s.chars} 字",
+                            m.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1
+                        )
+                        Text(
+                            buildString {
+                                append("${m.bytes / 1024} KB")
+                                if (!m.ready && m.extraction != null) {
+                                    append(" · ")
+                                    append(
+                                        when (m.extraction?.status) {
+                                            "extracting" -> "解析中"
+                                            "failed" -> "解析失败"
+                                            else -> m.extraction?.status.orEmpty()
+                                        }
+                                    )
+                                }
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -205,35 +200,23 @@ fun CreateScreen(
             }
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
         Button(
-            onClick = { onGenerate(topic.trim(), picked.toList(), pages) },
-            enabled = topic.isNotBlank() && api.ready && !gen.running,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp),
+            onClick = { onGenerate(requirement.trim(), picked.toList()) },
+            enabled = requirement.isNotBlank() && !job.running,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
-            Text(if (gen.running) "正在生成…" else "开始生成", fontWeight = FontWeight.Medium)
+            Text(if (job.running) "生成中…" else "开始生成", fontWeight = FontWeight.Medium)
         }
 
-        if (gen.running) {
-            Spacer(Modifier.height(16.dp))
-            GenProgressCard(gen)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "可以退出这一页，生成会在后台继续；回首页能看到进度。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (job.running || job.step.isNotBlank()) {
+            Spacer(Modifier.height(14.dp))
+            JobProgressCard(job)
         }
-        gen.error?.let {
+        if (job.error != null) {
             Spacer(Modifier.height(12.dp))
-            Text(
-                it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error
-            )
+            ErrorBar(job.error)
         }
 
         Spacer(Modifier.height(40.dp))
