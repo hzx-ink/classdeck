@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">课堂</string>
+    <string name="capture_hint">对准要拍的内容，点快门</string>
+    <string name="capture_shutter">拍照</string>
+    <string name="capture_gallery">相册</string>
+    <string name="capture_flip">切换镜头</string>
+    <string name="capture_retake">重拍</string>
+    <string name="capture_use">用这张</string>
+    <string name="capture_cancel">取消</string>
+    <string name="capture_failed">拍照失败，再试一次</string>
+    <string name="camera_permission_needed">需要相机权限才能拍照</string>
+    <string name="camera_permission_settings">去设置里开启</string>
 </resources>

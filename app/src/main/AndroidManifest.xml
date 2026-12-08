@@ -3,10 +3,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- 课堂里的语音互动 -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
@@ -39,10 +40,10 @@
         </activity>
 
         <activity
-            android:name=".ui.classroom.ClassroomActivity"
+            android:name=".ui.capture.PhotoCaptureActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|density"
-            android:windowSoftInputMode="adjustResize" />
+            android:screenOrientation="fullSensor"
+            android:theme="@style/Theme.ClassDeck.Camera" />
 
     </application>
 
